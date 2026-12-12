@@ -14,6 +14,8 @@ namespace Soenneker.Apollo.HttpClients;
 /// <inheritdoc cref="IApolloOpenApiHttpClient" />
 public sealed class ApolloOpenApiHttpClient : IApolloOpenApiHttpClient
 {
+    private readonly string _httpClientCacheKey = $"{nameof(ApolloOpenApiHttpClient)}:{Guid.NewGuid():N}";
+
     private readonly IHttpClientCache _httpClientCache;
     private readonly IConfiguration _config;
 
@@ -27,7 +29,7 @@ public sealed class ApolloOpenApiHttpClient : IApolloOpenApiHttpClient
 
     public ValueTask<HttpClient> Get(CancellationToken cancellationToken = default)
     {
-        return _httpClientCache.Get(nameof(ApolloOpenApiHttpClient), (config: _config, baseUrl: _config["Apollo:ClientBaseUrl"] ?? _prodBaseUrl), static state =>
+        return _httpClientCache.Get(_httpClientCacheKey, (config: _config, baseUrl: _config["Apollo:ClientBaseUrl"] ?? _prodBaseUrl), static state =>
         {
             var apiKey = state.config.GetStringStrict("Apollo:ApiKey");
             string authHeaderName = state.config["Apollo:AuthHeaderName"] ?? "x-api-key";
@@ -47,11 +49,11 @@ public sealed class ApolloOpenApiHttpClient : IApolloOpenApiHttpClient
 
     public void Dispose()
     {
-        _httpClientCache.RemoveSync(nameof(ApolloOpenApiHttpClient));
+        _httpClientCache.RemoveSync(_httpClientCacheKey);
     }
 
     public ValueTask DisposeAsync()
     {
-        return _httpClientCache.Remove(nameof(ApolloOpenApiHttpClient));
+        return _httpClientCache.Remove(_httpClientCacheKey);
     }
 }
