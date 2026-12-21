@@ -14,12 +14,17 @@ namespace Soenneker.Apollo.HttpClients;
 /// <inheritdoc cref="IApolloOpenApiHttpClient" />
 public sealed class ApolloOpenApiHttpClient : IApolloOpenApiHttpClient
 {
-    private readonly string _httpClientCacheKey = $"{nameof(ApolloOpenApiHttpClient)}:{Guid.NewGuid():N}";
+    private const string _cacheKeyPrefix = nameof(ApolloOpenApiHttpClient) + ":";
+    private readonly string _httpClientCacheKey = string.Create(_cacheKeyPrefix.Length + 32, Guid.NewGuid(), static (buffer, id) =>
+    {
+        _cacheKeyPrefix.AsSpan().CopyTo(buffer);
+        id.TryFormat(buffer[_cacheKeyPrefix.Length..], out _, "N");
+    });
 
     private readonly IHttpClientCache _httpClientCache;
     private readonly IConfiguration _config;
 
-    private const string _prodBaseUrl = "https://api.apollo.io/api/v1";
+    private static readonly Uri _prodBaseAddress = new("https://api.apollo.io/api/v1");
 
     public ApolloOpenApiHttpClient(IHttpClientCache httpClientCache, IConfiguration config)
     {
@@ -29,16 +34,17 @@ public sealed class ApolloOpenApiHttpClient : IApolloOpenApiHttpClient
 
     public ValueTask<HttpClient> Get(CancellationToken cancellationToken = default)
     {
-        return _httpClientCache.Get(_httpClientCacheKey, (config: _config, baseUrl: _config["Apollo:ClientBaseUrl"] ?? _prodBaseUrl), static state =>
+        return _httpClientCache.Get(_httpClientCacheKey, _config, static config =>
         {
-            var apiKey = state.config.GetStringStrict("Apollo:ApiKey");
-            string authHeaderName = state.config["Apollo:AuthHeaderName"] ?? "x-api-key";
-            string authHeaderValueTemplate = state.config["Apollo:AuthHeaderValueTemplate"] ?? "{token}";
-            string authHeaderValue = authHeaderValueTemplate.Replace("{token}", apiKey, StringComparison.Ordinal);
+            string? baseUrl = config["Apollo:ClientBaseUrl"];
+            var apiKey = config.GetStringStrict("Apollo:ApiKey");
+            string authHeaderName = config["Apollo:AuthHeaderName"] ?? "x-api-key";
+            string? template = config["Apollo:AuthHeaderValueTemplate"];
+            string authHeaderValue = template is null ? apiKey : template.Replace("{token}", apiKey, StringComparison.Ordinal);
 
             return new HttpClientOptions
             {
-                BaseAddress = new Uri(state.baseUrl),
+                BaseAddress = baseUrl is null ? _prodBaseAddress : new Uri(baseUrl),
                 DefaultRequestHeaders = new Dictionary<string, string>
                 {
                     {authHeaderName, authHeaderValue},
